@@ -92,6 +92,40 @@ async function runTests() {
     ]);
   }, results);
 
+  await testFunction('config resource hides web_url_read when SEARXNG_DISABLE_URL_READ=true', () => {
+    envManager.set('SEARXNG_DISABLE_URL_READ', 'true');
+    try {
+      const config = JSON.parse(createConfigResource());
+
+      assert.deepEqual(config.capabilities.tools, [
+        'searxng_web_search',
+        'searxng_search_suggestions',
+        'searxng_instance_info',
+        'reverse_image_search',
+      ]);
+    } finally {
+      envManager.restore();
+    }
+  }, results);
+
+  await testFunction('help resource hides web_url_read when SEARXNG_DISABLE_URL_READ=true', () => {
+    envManager.set('SEARXNG_DISABLE_URL_READ', 'true');
+    try {
+      const help = createHelpResource();
+
+      assert.ok(!help.includes('web_url_read'), 'help must not mention the hidden tool');
+      assert.ok(!help.includes('URL content reading'), 'overview must not advertise URL reading');
+      assert.ok(!help.includes('URL Reader Security'), 'reader security section must be omitted');
+      assert.ok(!help.includes('MCP_HTTP_ALLOW_PRIVATE_URLS'), 'reader-only option must be omitted');
+      assert.ok(help.includes('### 1. searxng_web_search'));
+      assert.ok(help.includes('### 2. searxng_search_suggestions'));
+      assert.ok(help.includes('### 3. searxng_instance_info'));
+      assert.ok(help.includes('### 4. reverse_image_search'));
+    } finally {
+      envManager.restore();
+    }
+  }, results);
+
   await testFunction('help resource documents all tools and current search parameters', () => {
     const help = createHelpResource();
 

@@ -25,7 +25,9 @@ import {
   isSearXNGWebSearchArgs,
   isSearXNGSearchSuggestionsArgs,
   isSearXNGInstanceInfoArgs,
+  WEB_SEARCH_URL_READ_HINT,
 } from "./types.js";
+import { isUrlReadDisabled } from "./local-patch.js";
 import { logMessage, markModernServer, runWithModernLog, setLogLevel } from "./logging.js";
 import { getDefaultResponseFormat, performReverseImageSearch, performWebSearch } from "./search.js";
 import { performSearchSuggestions } from "./suggestions.js";
@@ -236,8 +238,13 @@ type ToolDefinition = {
   ) => Promise<ToolCallResult>;
 };
 
+function getToolDefinition(name: string): ToolDefinition | undefined {
+  if (name === "web_url_read" && isUrlReadDisabled()) return undefined;
+  return TOOL_DEFINITIONS[name];
+}
+
 function invalidToolArguments(name: string, args: unknown): string | undefined {
-  const definition = TOOL_DEFINITIONS[name];
+  const definition = getToolDefinition(name);
   if (!definition) throw new ProtocolError(ProtocolErrorCode.InvalidParams, sanitizeDiagnosticText(`Unknown tool: ${name}`));
   return definition.validate(args) ? undefined : definition.invalidArguments;
 }
@@ -343,7 +350,7 @@ async function executeTool(
   args: unknown,
   signal?: AbortSignal,
 ): Promise<ToolCallResult> {
-  const definition = TOOL_DEFINITIONS[name];
+  const definition = getToolDefinition(name);
   if (!definition) throw new ProtocolError(ProtocolErrorCode.InvalidParams, sanitizeDiagnosticText(`Unknown tool: ${name}`));
   return definition.execute(mcpServer, args, signal);
 }
@@ -352,6 +359,7 @@ type CallTool = (name: string, args: unknown, signal?: AbortSignal) => Promise<T
 
 function registerMcpTools(mcpServer: McpServer, modern: boolean, callTool: CallTool): void {
   const useLiteTools = process.env.SEARXNG_LITE_TOOLS === "true";
+  const urlReadDisabled = isUrlReadDisabled();
   const outputSchemas = new Map<string, ReturnType<typeof fromJsonSchema>>();
   const registerTool = (tool: typeof WEB_SEARCH_TOOL) => {
     const outputSchema = tool.outputSchema && fromJsonSchema(tool.outputSchema);
@@ -373,10 +381,15 @@ function registerMcpTools(mcpServer: McpServer, modern: boolean, callTool: CallT
       },
     );
   };
-  registerTool(useLiteTools ? LITE_WEB_SEARCH_TOOL : WEB_SEARCH_TOOL);
+  const searchTool = useLiteTools ? LITE_WEB_SEARCH_TOOL : WEB_SEARCH_TOOL;
+  registerTool(urlReadDisabled
+    ? { ...searchTool, description: searchTool.description?.replace(` ${WEB_SEARCH_URL_READ_HINT}`, "") }
+    : searchTool);
   registerTool(useLiteTools ? LITE_SUGGESTIONS_TOOL : SUGGESTIONS_TOOL);
   registerTool(useLiteTools ? LITE_INSTANCE_INFO_TOOL : INSTANCE_INFO_TOOL);
-  registerTool(useLiteTools ? LITE_READ_URL_TOOL : READ_URL_TOOL);
+  if (!urlReadDisabled) {
+    registerTool(useLiteTools ? LITE_READ_URL_TOOL : READ_URL_TOOL);
+  }
   registerTool(useLiteTools ? LITE_REVERSE_IMAGE_TOOL : REVERSE_IMAGE_TOOL);
   // Keep one wire-level classification boundary for every protocol era. The
   // SDK still validates the request envelope before invoking this handler;

@@ -3,6 +3,7 @@ import { getHttpSecurityConfig } from "./http-security.js";
 import { parseSearxngUrls, redactSearxngInstanceUrl } from "./searxng-instances.js";
 import { PROXY_ENVIRONMENT_KEYS } from "./proxy-environment.js";
 import { assertSafeOutput } from "./credential-output.js";
+import { isUrlReadDisabled } from "./local-patch.js";
 
 export const REQUIRED_CONFIGURATION_GUIDANCE =
   "SEARXNG_URL is the only required environment variable.";
@@ -88,7 +89,7 @@ export function createConfigResource() {
         "searxng_web_search",
         "searxng_search_suggestions",
         "searxng_instance_info",
-        "web_url_read",
+        ...(isUrlReadDisabled() ? [] : ["web_url_read"]),
         "reverse_image_search"
       ],
       logging: true,
@@ -103,10 +104,36 @@ export function createConfigResource() {
 }
 
 export function createHelpResource() {
+  const urlReadDisabled = isUrlReadDisabled();
+  const urlReadSection = urlReadDisabled ? "" : `### 4. web_url_read
+Reads and converts web page content to Markdown format.
+
+**Parameters:**
+- \`url\` (required): The URL to fetch and convert
+- \`startChar\` (optional): Starting character position
+- \`maxLength\` (optional): Maximum number of characters to return
+- \`section\` (optional): Extract content under a heading; an exact heading wins over a partial match
+- \`paragraphRange\` (optional): Return a paragraph range such as "1-5" or "10-"
+- \`readHeadings\` (optional): Return only headings
+- \`response_format\` (optional): Markdown by default, or \`json\` for selection lengths and a continuation hint
+
+`;
+  const urlReaderConfigSection = urlReadDisabled ? "" : `- \`MCP_HTTP_ALLOW_PRIVATE_URLS\`: Allow \`web_url_read\` to fetch private/internal URLs. Disabled by default in all modes.
+
+### URL Reader Security
+\`web_url_read\` blocks private/internal URLs and redirects to private/internal URLs by default. Set \`MCP_HTTP_ALLOW_PRIVATE_URLS=true\` only when internal URL reads are intentional.
+`;
+  const readArticleExample = urlReadDisabled ? "" : `### Read a specific article
+\`\`\`
+Tool: web_url_read  
+Args: {"url": "https://example.com/article"}
+\`\`\`
+
+`;
   return `# SearXNG MCP Server Help
 
 ## Overview
-This is a Model Context Protocol (MCP) server that provides web search, autocomplete suggestions, instance capability discovery, and URL content reading through SearXNG.
+This is a Model Context Protocol (MCP) server that provides web search, autocomplete suggestions, instance capability discovery${urlReadDisabled ? "" : ", and URL content reading"} through SearXNG.
 
 ## Available Tools
 
@@ -148,19 +175,7 @@ Discovers categories, engines, defaults, locales, and plugins exposed by all rea
 - \`category\` (optional): Filter categories and engines to one category
 - \`refresh\` (optional): Bypass the process cache and fetch fresh \`/config\` data
 
-### 4. web_url_read
-Reads and converts web page content to Markdown format.
-
-**Parameters:**
-- \`url\` (required): The URL to fetch and convert
-- \`startChar\` (optional): Starting character position
-- \`maxLength\` (optional): Maximum number of characters to return
-- \`section\` (optional): Extract content under a heading; an exact heading wins over a partial match
-- \`paragraphRange\` (optional): Return a paragraph range such as "1-5" or "10-"
-- \`readHeadings\` (optional): Return only headings
-- \`response_format\` (optional): Markdown by default, or \`json\` for selection lengths and a continuation hint
-
-### 5. reverse_image_search
+${urlReadSection}### ${urlReadDisabled ? 4 : 5}. reverse_image_search
 Supply a public image URL in image_url to find matching pages. SearXNG forwards the URL to TinEye by default. Omit private or signed URLs. Select other configured reverse-image engines with the engines parameter. Lite also accepts explicit search filters.
 
 ## Configuration
@@ -177,11 +192,7 @@ Common ones are listed below (failover/fan-out, caching, timeouts, result limits
 - \`HTTP_PROXY\` / \`HTTPS_PROXY\`: Proxy server configuration
 - \`NO_PROXY\` / \`no_proxy\`: Comma-separated list of hosts to bypass proxy
 - \`MCP_HTTP_PORT\`: Enable HTTP transport on specified port
-- \`MCP_HTTP_ALLOW_PRIVATE_URLS\`: Allow \`web_url_read\` to fetch private/internal URLs. Disabled by default in all modes.
-
-### URL Reader Security
-\`web_url_read\` blocks private/internal URLs and redirects to private/internal URLs by default. Set \`MCP_HTTP_ALLOW_PRIVATE_URLS=true\` only when internal URL reads are intentional.
-
+${urlReaderConfigSection}
 ## Transport Modes
 
 ### STDIO (Default)
@@ -205,13 +216,7 @@ Tool: searxng_web_search
 Args: {"query": "latest AI developments", "time_range": "day"}
 \`\`\`
 
-### Read a specific article
-\`\`\`
-Tool: web_url_read  
-Args: {"url": "https://example.com/article"}
-\`\`\`
-
-### Get query suggestions
+${readArticleExample}### Get query suggestions
 \`\`\`
 Tool: searxng_search_suggestions
 Args: {"query": "typescr"}

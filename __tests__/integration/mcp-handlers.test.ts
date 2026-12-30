@@ -768,6 +768,88 @@ async function runTests() {
     await client.close();
   }, results);
 
+  // ── tools/list: SEARXNG_DISABLE_URL_READ ───────────────────────────────────
+
+  await testFunction('tools/list with SEARXNG_DISABLE_URL_READ=true hides web_url_read and its search hint', async () => {
+    const previous = process.env.SEARXNG_DISABLE_URL_READ;
+    process.env.SEARXNG_DISABLE_URL_READ = 'true';
+    try {
+      const { client } = await connect();
+      try {
+        const result = await client.listTools();
+        assert.deepEqual(result.tools.map((tool) => tool.name), [
+          'searxng_web_search',
+          'searxng_search_suggestions',
+          'searxng_instance_info',
+          'reverse_image_search',
+        ]);
+        const searchTool = result.tools.find((tool) => tool.name === 'searxng_web_search');
+        assert.ok(searchTool, 'searxng_web_search must be registered');
+        assert.ok(!searchTool.description?.includes('web_url_read'), 'search description must not mention web_url_read');
+        assert.ok(!/\s$/u.test(searchTool.description ?? ''), 'search description must not keep dangling whitespace');
+        await assert.rejects(
+          () => client.callTool({ name: 'web_url_read', arguments: { url: 'https://example.com/' } }),
+          (error: unknown) => error instanceof Error && error.message.includes('Unknown tool: web_url_read'),
+        );
+      } finally {
+        await client.close();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.SEARXNG_DISABLE_URL_READ;
+      else process.env.SEARXNG_DISABLE_URL_READ = previous;
+    }
+  }, results);
+
+  await testFunction('SEARXNG_DISABLE_URL_READ only hides the reader for exact true', async () => {
+    const previous = process.env.SEARXNG_DISABLE_URL_READ;
+    try {
+      for (const value of ['false', 'TRUE', '1', '']) {
+        process.env.SEARXNG_DISABLE_URL_READ = value;
+        const { client } = await connect();
+        try {
+          const tools = (await client.listTools()).tools;
+          assert.ok(tools.some((tool) => tool.name === 'web_url_read'), `web_url_read must stay for ${JSON.stringify(value)}`);
+          const searchTool = tools.find((tool) => tool.name === 'searxng_web_search');
+          assert.ok(searchTool?.description?.includes('web_url_read'), `search hint must stay for ${JSON.stringify(value)}`);
+        } finally {
+          await client.close();
+        }
+      }
+    } finally {
+      if (previous === undefined) delete process.env.SEARXNG_DISABLE_URL_READ;
+      else process.env.SEARXNG_DISABLE_URL_READ = previous;
+    }
+  }, results);
+
+  await testFunction('SEARXNG_DISABLE_URL_READ composes with SEARXNG_LITE_TOOLS', async () => {
+    const previousDisabled = process.env.SEARXNG_DISABLE_URL_READ;
+    const previousLite = process.env.SEARXNG_LITE_TOOLS;
+    process.env.SEARXNG_DISABLE_URL_READ = 'true';
+    process.env.SEARXNG_LITE_TOOLS = 'true';
+    try {
+      const { client } = await connect();
+      try {
+        const result = await client.listTools();
+        assert.deepEqual(result.tools.map((tool) => tool.name), [
+          'searxng_web_search',
+          'searxng_search_suggestions',
+          'searxng_instance_info',
+          'reverse_image_search',
+        ]);
+        const searchTool = result.tools.find((tool) => tool.name === 'searxng_web_search');
+        assert.ok(searchTool);
+        assert.ok(!searchTool.description?.includes('web_url_read'));
+      } finally {
+        await client.close();
+      }
+    } finally {
+      if (previousDisabled === undefined) delete process.env.SEARXNG_DISABLE_URL_READ;
+      else process.env.SEARXNG_DISABLE_URL_READ = previousDisabled;
+      if (previousLite === undefined) delete process.env.SEARXNG_LITE_TOOLS;
+      else process.env.SEARXNG_LITE_TOOLS = previousLite;
+    }
+  }, results);
+
   await testFunction('legacy Lite calls honor explicit search and URL read options', async () => {
     const previousLite = process.env.SEARXNG_LITE_TOOLS;
     const previousPrivate = process.env.MCP_HTTP_ALLOW_PRIVATE_URLS;

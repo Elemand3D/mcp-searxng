@@ -117,6 +117,7 @@ check the configured URL, connectivity, and certificates.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `SEARXNG_LITE_TOOLS` | No | `false` | Set to `true` to register minimal tool schemas with only `query` / `url` parameters. Reduces per-call token overhead for local models with small context windows. Extra parameters (e.g. `language`, `maxLength`) passed by the caller are still accepted and forwarded. |
+| `SEARXNG_DISABLE_URL_READ` | No | `false` | Local fork option: set to `true` to hide the `web_url_read` tool. It is not registered, removed from `config://server-config` capabilities and the built-in help, and rejected as an unknown tool on direct calls; the follow-up hint is removed from the `searxng_web_search` description. Any value other than `true` keeps upstream behavior. See `LOCAL-PATCH.md`. |
 
 ## Search Defaults
 
